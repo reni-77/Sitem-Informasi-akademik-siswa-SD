@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Akun pengguna aplikasi (Admin, Guru, atau Siswa) yang terhubung dengan UID Firebase Authentication.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nama lengkap pengguna."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Alamat email login pengguna."
+        },
+        "peran": {
+          "type": "string",
+          "enum": ["admin", "guru", "siswa"],
+          "description": "Peran pengguna dalam sistem akademik."
+        },
+        "kelasId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID kelas yang diampu (untuk guru) atau ditempati (untuk siswa), kosong untuk admin."
+        }
+      },
+      "required": ["nama", "email", "peran", "kelasId"]
+    },
+    "Kelas": {
+      "title": "Kelas",
+      "description": "Data kelas sekolah dasar dari Kelas 1 hingga Kelas 6 beserta wali kelas.",
+      "type": "object",
+      "properties": {
+        "namaKelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Nama kelas (contoh: Kelas 1, Kelas 2, ..., Kelas 6)."
+        },
+        "tahunAjaran": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "description": "Tahun ajaran aktif (contoh: 2026/2027)."
+        },
+        "waliKelasId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru yang menjadi wali kelas."
+        }
+      },
+      "required": ["namaKelas", "tahunAjaran", "waliKelasId"]
+    },
+    "Siswa": {
+      "title": "Siswa",
+      "description": "Data siswa sekolah dasar dengan NIS unik dan tautan akun pengguna.",
+      "type": "object",
+      "properties": {
+        "nis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "pattern": "^[a-zA-Z0-9\\-]+$",
+          "description": "Nomor Induk Siswa yang unik."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nama lengkap siswa."
+        },
+        "kelasId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID kelas tempat siswa belajar."
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID Firebase Authentication milik siswa."
+        }
+      },
+      "required": ["nis", "nama", "kelasId", "userId"]
+    },
+    "Nilai": {
+      "title": "Nilai",
+      "description": "Catatan nilai akademik siswa per mata pelajaran dan jenis penilaian.",
+      "type": "object",
+      "properties": {
+        "siswaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID dokumen siswa pada koleksi siswa."
+        },
+        "siswaUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID Firebase Authentication milik siswa."
+        },
+        "mapel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nama mata pelajaran."
+        },
+        "jenis": {
+          "type": "string",
+          "enum": ["tugas", "UTS", "UAS"],
+          "description": "Jenis penilaian (tugas, UTS, atau UAS)."
+        },
+        "skor": {
+          "type": "number",
+          "description": "Skor nilai angka antara 0 sampai 100."
+        },
+        "guruId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID guru yang menginput nilai."
+        },
+        "kelasId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID kelas siswa."
+        },
+        "tanggal": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pencatatan nilai (server timestamp)."
+        }
+      },
+      "required": ["siswaId", "siswaUid", "mapel", "jenis", "skor", "guruId", "kelasId", "tanggal"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Profil pengguna dengan ID dokumen sama dengan UID Firebase Auth."
+    },
+    "/kelas/{kelasId}": {
+      "schema": { "$ref": "#/entities/Kelas" },
+      "description": "Daftar kelas 1 sampai 6 beserta tahun ajaran dan wali kelas."
+    },
+    "/siswa/{siswaId}": {
+      "schema": { "$ref": "#/entities/Siswa" },
+      "description": "Data induk siswa SD beserta relasi ke kelas dan userId."
+    },
+    "/nilai/{nilaiId}": {
+      "schema": { "$ref": "#/entities/Nilai" },
+      "description": "Koleksi nilai akademik siswa yang digunakan untuk rekap dan perhitungan rata-rata."
+    }
+  }
+}

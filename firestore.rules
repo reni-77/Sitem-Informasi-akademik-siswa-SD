@@ -1,0 +1,205 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Tolak semua akses secara default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ====================
+    // Helper Primitives
+    // ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'renioktarinaa11@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && userDocExists() && currentUserData().peran == 'admin');
+    }
+
+    function isGuru() {
+      return isSignedIn() && userDocExists() && currentUserData().peran == 'guru';
+    }
+
+    function isSiswa() {
+      return isSignedIn() && userDocExists() && currentUserData().peran == 'siswa';
+    }
+
+    // ====================
+    // Validation Blueprints
+    // ====================
+    function isValidUser(data) {
+      return data.keys().hasAll(['nama', 'email', 'peran', 'kelasId'])
+        && data.keys().hasOnly(['nama', 'email', 'peran', 'kelasId'])
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.peran is string && data.peran in ['admin', 'guru', 'siswa']
+        && data.kelasId is string && data.kelasId.size() <= 128;
+    }
+
+    function isValidKelas(data) {
+      return data.keys().hasAll(['namaKelas', 'tahunAjaran', 'waliKelasId'])
+        && data.keys().hasOnly(['namaKelas', 'tahunAjaran', 'waliKelasId'])
+        && data.namaKelas is string && data.namaKelas.size() >= 1 && data.namaKelas.size() <= 50
+        && data.tahunAjaran is string && data.tahunAjaran.size() >= 4 && data.tahunAjaran.size() <= 20
+        && data.waliKelasId is string && data.waliKelasId.size() <= 128;
+    }
+
+    function isValidSiswa(data) {
+      return data.keys().hasAll(['nis', 'nama', 'kelasId', 'userId'])
+        && data.keys().hasOnly(['nis', 'nama', 'kelasId', 'userId'])
+        && data.nis is string && data.nis.size() >= 1 && data.nis.size() <= 30 && data.nis.matches('^[a-zA-Z0-9\\-]+$')
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && data.kelasId is string && isValidId(data.kelasId)
+        && data.userId is string && data.userId.size() <= 128;
+    }
+
+    function isValidNilai(data) {
+      return data.keys().hasAll(['siswaId', 'siswaUid', 'mapel', 'jenis', 'skor', 'guruId', 'kelasId', 'tanggal'])
+        && data.keys().hasOnly(['siswaId', 'siswaUid', 'mapel', 'jenis', 'skor', 'guruId', 'kelasId', 'tanggal'])
+        && data.siswaId is string && isValidId(data.siswaId)
+        && data.siswaUid is string && data.siswaUid.size() <= 128
+        && data.mapel is string && data.mapel.size() >= 1 && data.mapel.size() <= 80
+        && data.jenis is string && data.jenis in ['tugas', 'UTS', 'UAS']
+        && (data.skor is int || data.skor is float) && data.skor >= 0 && data.skor <= 100
+        && data.guruId is string && isValidId(data.guruId)
+        && data.kelasId is string && isValidId(data.kelasId)
+        && data.tanggal is timestamp;
+    }
+
+    // ====================
+    // Collection Rules
+    // ====================
+
+    // A. users/{userId}
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && (
+          isAdmin()
+          || (isBootstrappedAdmin() && request.auth.uid == userId && incoming().peran == 'admin')
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'email', 'peran', 'kelasId']);
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin() && request.auth.uid != userId;
+    }
+
+    // B. kelas/{kelasId}
+    match /kelas/{kelasId} {
+      allow get: if isSignedIn() && isValidId(kelasId) && (
+        isAdmin()
+        || (isGuru() && currentUserData().kelasId == kelasId)
+        || (isSiswa() && currentUserData().kelasId == kelasId)
+      );
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() && isValidId(kelasId) && isValidKelas(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(kelasId) && isValidKelas(incoming()) && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['namaKelas', 'tahunAjaran', 'waliKelasId']);
+      allow delete: if isSignedIn() && isValidId(kelasId) && isAdmin();
+    }
+
+    // C. siswa/{siswaId}
+    match /siswa/{siswaId} {
+      allow get: if isSignedIn() && isValidId(siswaId) && (
+        isAdmin()
+        || (isGuru() && existing().kelasId == currentUserData().kelasId)
+        || (isSiswa() && existing().userId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || (isGuru() && existing().kelasId == currentUserData().kelasId)
+        || (isSiswa() && existing().userId == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(siswaId)
+        && isValidSiswa(incoming())
+        && isAdmin()
+        && exists(/databases/$(database)/documents/kelas/$(incoming().kelasId));
+      allow update: if isSignedIn()
+        && isValidId(siswaId)
+        && isValidSiswa(incoming())
+        && isAdmin()
+        && exists(/databases/$(database)/documents/kelas/$(incoming().kelasId))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'nama', 'kelasId', 'userId']);
+      allow delete: if isSignedIn() && isValidId(siswaId) && isAdmin();
+    }
+
+    // D. nilai/{nilaiId}
+    match /nilai/{nilaiId} {
+      allow get: if isSignedIn() && isValidId(nilaiId) && (
+        isAdmin()
+        || (isGuru() && existing().kelasId == currentUserData().kelasId)
+        || (isSiswa() && existing().siswaUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || (isGuru() && existing().kelasId == currentUserData().kelasId)
+        || (isSiswa() && existing().siswaUid == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(nilaiId)
+        && isValidNilai(incoming())
+        && incoming().tanggal == request.time
+        && exists(/databases/$(database)/documents/siswa/$(incoming().siswaId))
+        && exists(/databases/$(database)/documents/kelas/$(incoming().kelasId))
+        && (
+          isAdmin()
+          || (
+            isGuru()
+            && incoming().guruId == request.auth.uid
+            && incoming().kelasId == currentUserData().kelasId
+            && get(/databases/$(database)/documents/siswa/$(incoming().siswaId)).data.kelasId == currentUserData().kelasId
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(nilaiId)
+        && isValidNilai(incoming())
+        && incoming().tanggal == request.time
+        && incoming().siswaId == existing().siswaId
+        && incoming().kelasId == existing().kelasId
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['skor', 'jenis', 'mapel', 'tanggal', 'siswaUid']))
+          || (
+            isGuru()
+            && existing().kelasId == currentUserData().kelasId
+            && incoming().guruId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['skor', 'guruId', 'tanggal'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(nilaiId) && isAdmin();
+    }
+  }
+}
